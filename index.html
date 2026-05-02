@@ -201,7 +201,7 @@
         <img src="ton_logo.svg" class="logo-slot-auth" alt="ChainCacao">
       -->
       <div class="logo-slot-auth">
-        <img src="logo.png" alt="">
+        <img src="logo.png" alt="Le logo">
       </div>
       <h1>ChainCacao</h1>
       <p>Plateforme de traçabilité EUDR — Togo</p>
@@ -256,7 +256,7 @@
         <img src="ton_logo.svg" style="width:38px;height:38px;object-fit:contain;" alt="ChainCacao">
       -->
       <div class="logo-slot">
-        <img src="logo.png" alt="">
+       <img src="logo.png" alt="Le logo">
       </div>
       ChainCacao
     </div>
@@ -889,26 +889,54 @@ function validerExport() {
 }
 
 /* ── VERIFIER ── */
+let _verifiedLot = null; // stockage global du lot vérifié pour le bouton PDF
+
 function renderVerifier(el) {
-  el.innerHTML=`
-    <div class="card" style="max-width:700px;margin:0 auto;">
-      <div class="card-title"><div class="icon-box purple"><i data-lucide="scan"></i></div>Vérification et traçabilité (EUDR)</div>
-      <label>Identifiant du lot</label>
-      <div class="input-row" style="margin-top:6px;">
-        <input type="text" id="vf_id" placeholder="Ex : CACAO-0001" autocomplete="off" spellcheck="false">
-        <button class="btn btn-primary btn-sm" onclick="verifierLot()"><i data-lucide="search"></i>Vérifier</button>
-      </div>
-      <div id="vf_result" style="margin-top:14px;"></div>
-      <div id="vf_btn"></div>
-    </div>`;
-  setTimeout(()=>{ const inp=document.getElementById('vf_id'); if(inp){inp.removeAttribute('readonly');inp.focus();} },150);
+  _verifiedLot = null;
+  el.innerHTML = '<div class="card" style="max-width:700px;margin:0 auto;">' +
+    '<div class="card-title"><div class="icon-box purple"><i data-lucide="scan"></i></div>Vérification et traçabilité (EUDR)</div>' +
+    '<p style="font-size:0.74rem;font-weight:700;color:var(--text-soft);text-transform:uppercase;letter-spacing:0.4px;margin-bottom:8px;margin-top:14px;">Identifiant du lot</p>' +
+    '<div id="vf_search_row" style="display:flex;gap:8px;align-items:stretch;width:100%;"></div>' +
+    '<div id="vf_result" style="margin-top:14px;"></div>' +
+    '<div id="vf_btn"></div>' +
+    '</div>';
+
+  // Créer l'input et le bouton via JS pur pour éviter tout conflit CSS
+  const row = document.getElementById('vf_search_row');
+
+  const inp = document.createElement('input');
+  inp.type = 'text';
+  inp.id = 'vf_id';
+  inp.placeholder = 'Ex : CACAO-0001';
+  inp.autocomplete = 'off';
+  inp.spellcheck = false;
+  inp.style.cssText = 'flex:1 1 auto;width:auto;min-width:0;padding:10px 16px;border-radius:60px;border:1.5px solid #d4e0c8;background:#fafcf5;font-size:0.88rem;font-family:Sora,sans-serif;color:#1e3a1e;box-sizing:border-box;';
+  row.appendChild(inp);
+
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.onclick = verifierLot;
+  btn.style.cssText = 'flex:0 0 auto;display:inline-flex;align-items:center;gap:6px;padding:10px 20px;border-radius:60px;border:none;background:#2c5e2a;color:white;font-family:Sora,sans-serif;font-weight:700;font-size:0.85rem;cursor:pointer;white-space:nowrap;';
+  btn.innerHTML = '<i data-lucide="search" style="width:15px;height:15px;"></i>Vérifier';
+  row.appendChild(btn);
+
+  setTimeout(()=>{
+    inp.disabled = false;
+    inp.readOnly = false;
+    inp.focus();
+    lucide.createIcons();
+  }, 150);
 }
 
 function verifierLot() {
   const id=document.getElementById('vf_id').value.trim();
   const lot=DB.getLots().find(l=>l.id===id);
   const res=document.getElementById('vf_result'), btn=document.getElementById('vf_btn');
-  if (!lot) { res.innerHTML='<div class="alert alert-error">Aucun lot trouvé avec cet identifiant.</div>'; btn.innerHTML=''; return; }
+  if (!lot) { res.innerHTML='<div class="alert alert-error">Aucun lot trouvé avec cet identifiant.</div>'; btn.innerHTML=''; _verifiedLot=null; return; }
+
+  // Stocker le lot dans la variable globale pour que le bouton PDF puisse y accéder
+  _verifiedLot = lot;
+
   res.innerHTML=`
     <div class="result-box">
       <div class="row"><span class="key">Identifiant</span><span class="val"><span class="lot-id">${lot.id}</span></span></div>
@@ -928,14 +956,22 @@ function verifierLot() {
       <div id="vf_qr"></div>
       <p>Partageable avec les importateurs pour vérification EUDR</p>
     </div>`;
+
+  // Générer le QR code
   setTimeout(()=>{
     const qrEl=document.getElementById('vf_qr');
     if (qrEl) new QRCode(qrEl,{text:window.location.origin+window.location.pathname+'?lot='+lot.id,width:140,height:140});
     lucide.createIcons();
   },60);
-  const lotStr = JSON.stringify(lot).replace(/\\/g,'\\\\').replace(/'/g,"\\'");
-  btn.innerHTML=`<button class="btn btn-accent btn-full" style="margin-top:12px;" onclick="genererRapportEUDR(JSON.parse(decodeURIComponent('${encodeURIComponent(JSON.stringify(lot))}')))""><i data-lucide="file-text"></i>Télécharger le rapport EUDR (PDF)</button>`;
+
+  // Bouton PDF : utilise _verifiedLot via une fonction nommée, sans passer de JSON en inline
+  btn.innerHTML=`<button class="btn btn-accent btn-full" style="margin-top:12px;" onclick="genererRapportVerifie()"><i data-lucide="file-text"></i>Télécharger le rapport EUDR (PDF)</button>`;
   setTimeout(()=>lucide.createIcons(),80);
+}
+
+// Wrapper propre qui lit _verifiedLot, évite tout problème d'encodage dans le onclick inline
+function genererRapportVerifie() {
+  if (_verifiedLot) genererRapportEUDR(_verifiedLot);
 }
 
 /* ── PDF ── */
